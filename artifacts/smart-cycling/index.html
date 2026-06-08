@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="智慧騎行" />
+  <meta name="theme-color" content="#0d0d0f" />
+  <title>智慧騎行 — ThinkRider XXPRO</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0d0d0f;
+      --surface: #16161a;
+      --surface2: #1e1e24;
+      --surface3: #26262e;
+      --border: #2e2e38;
+      --text: #e8e8f0;
+      --text-muted: #8888a0;
+      --blue: #3b82f6;
+      --blue-dim: rgba(59,130,246,0.15);
+      --green: #22c55e;
+      --green-dim: rgba(34,197,94,0.12);
+      --red: #ef4444;
+      --red-dim: rgba(239,68,68,0.12);
+      --purple: #a855f7;
+      --purple-dim: rgba(168,85,247,0.15);
+      --yellow: #f59e0b;
+    }
+
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.5; overflow: hidden; }
+
+    #app { display: flex; height: 100vh; }
+
+    /* ─── SIDEBAR ─── */
+    #sidebar {
+      width: 260px; min-width: 260px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      overflow-y: auto;
+    }
+
+    .sidebar-logo { padding: 20px 20px 16px; border-bottom: 1px solid var(--border); }
+    .sidebar-logo h1 { font-size: 15px; font-weight: 700; color: var(--blue); letter-spacing: 0.02em; }
+    .sidebar-logo p { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+
+    .sidebar-nav { padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    .nav-label { font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; padding: 6px 10px 4px; }
+
+    .nav-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer;
+      color: var(--text-muted); font-size: 13px; font-weight: 500;
+      transition: background 0.15s, color 0.15s; user-select: none;
+    }
+    .nav-item:hover { background: var(--surface2); color: var(--text); }
+    .nav-item.active { background: var(--blue-dim); color: var(--blue); }
+    .nav-icon { width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; }
+
+    .sidebar-stats { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+    .sidebar-stats h3 { font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 12px; }
+    .stat-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
+    .stat-row .label { color: var(--text-muted); font-size: 12px; }
+    .stat-row .value { font-weight: 600; font-size: 13px; }
+
+    .sidebar-rider { padding: 16px; margin-top: auto; }
+    .rider-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .rider-card .name { font-weight: 600; font-size: 13px; }
+    .rider-card .meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .rider-ftp { display: inline-flex; margin-top: 8px; padding: 2px 8px; background: var(--blue-dim); color: var(--blue); border-radius: 4px; font-size: 11px; font-weight: 600; }
+
+    /* ─── MAIN ─── */
+    #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+    /* TOPBAR */
+    #topbar {
+      display: flex; align-items: center; gap: 12px;
+      padding: 0 20px; height: 54px; min-height: 54px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+    }
+    .topbar-title { font-size: 15px; font-weight: 600; flex: 1; }
+
+    .ble-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+    .ble-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; transition: background 0.3s; }
+    .ble-dot.connected { background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+    .sim-badge { display: none; padding: 3px 8px; background: var(--yellow); color: #000; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
+    .sim-badge.on { display: block; }
+
+    /* SIM BANNER */
+    #sim-banner { display: none; background: #92400e; color: #fef3c7; text-align: center; padding: 5px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; }
+    #sim-banner.on { display: block; }
+
+    .btn { padding: 7px 14px; border-radius: 8px; border: none; cursor: pointer; font-size: 12px; font-weight: 600; transition: opacity 0.15s, transform 0.1s; white-space: nowrap; }
+    .btn:hover { opacity: 0.85; }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-ghost { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    /* CONTENT */
+    #content { flex: 1; overflow-y: auto; padding: 20px; }
+    .page { display: none; }
+    .page.active { display: block; }
+
+    .page-header { margin-bottom: 18px; }
+    .page-header h2 { font-size: 18px; font-weight: 700; }
+    .page-header p { color: var(--text-muted); font-size: 12px; margin-top: 4px; }
+
+    /* ─── PLANS PAGE ─── */
+    .plan-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+
+    .plan-card {
+      background: var(--surface); border: 2px solid var(--border); border-radius: 12px;
+      padding: 16px; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .plan-card:hover { border-color: var(--blue); }
+    .plan-card.selected { border-color: var(--blue); background: var(--blue-dim); }
+
+    .plan-badge { display: inline-block; padding: 2px 9px; border-radius: 20px; font-size: 10px; font-weight: 600; margin-bottom: 8px; }
+    .b-warmup { background: var(--green-dim); color: var(--green); }
+    .b-endurance { background: var(--blue-dim); color: var(--blue); }
+    .b-interval { background: var(--red-dim); color: var(--red); }
+    .b-tempo { background: var(--purple-dim); color: var(--purple); }
+    .b-sweetspot { background: rgba(245,158,11,0.12); color: var(--yellow); }
+    .b-free { background: var(--surface3); color: var(--text-muted); }
+
+    .plan-card h3 { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+    .plan-card .plan-desc { font-size: 11px; color: var(--text-muted); margin-bottom: 6px; }
+    .plan-dur { font-size: 11px; color: var(--text-muted); font-weight: 500; }
+    .plan-preview { margin-top: 10px; height: 38px; position: relative; }
+    .plan-preview canvas { width: 100% !important; height: 38px !important; }
+
+    .plan-bottom {
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 18px;
+    }
+    .plan-bottom .sel-name { font-weight: 600; font-size: 13px; }
+    .plan-bottom .sel-desc { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    /* ─── DASHBOARD PAGE ─── */
+    .dash-grid { display: grid; grid-template-columns: 1fr 290px; gap: 14px; }
+    .dash-left { display: flex; flex-direction: column; gap: 14px; }
+    .dash-right { display: flex; flex-direction: column; gap: 14px; }
+
+    .metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+
+    .metric-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 12px; text-align: center;
+    }
+    .metric-label { font-size: 10px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+    .metric-value { font-size: 32px; font-weight: 700; line-height: 1; margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+    .metric-unit { font-size: 10px; color: var(--text-muted); }
+    .mc-power .metric-value { color: var(--blue); }
+    .mc-cadence .metric-value { color: var(--green); }
+    .mc-hr .metric-value { color: var(--red); }
+    .mc-target .metric-value { color: var(--purple); }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h3 { font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .timer-display { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); text-align: center; letter-spacing: 0.04em; margin-bottom: 10px; }
+    .progress-bar { height: 5px; background: var(--surface3); border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+    .progress-fill { height: 100%; background: var(--blue); border-radius: 3px; transition: width 0.8s linear; }
+    .timer-btns { display: flex; gap: 8px; justify-content: center; }
+
+    .phase-name { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+    .phase-watts { font-size: 26px; font-weight: 700; color: var(--purple); line-height: 1; }
+    .phase-watts span { font-size: 12px; color: var(--text-muted); font-weight: 400; }
+    .phase-rem { font-size: 11px; color: var(--text-muted); margin-top: 5px; }
+
+    .seg-list { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow-y: auto; }
+    .seg-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; font-size: 11px; border: 1px solid transparent; }
+    .seg-item.active { background: var(--blue-dim); border-color: rgba(59,130,246,0.35); }
+    .seg-item.done { opacity: 0.45; }
+    .seg-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); flex-shrink: 0; }
+    .seg-item.active .seg-dot { background: var(--blue); }
+    .seg-item.done .seg-dot { background: var(--green); }
+    .seg-name { flex: 1; font-weight: 500; }
+    .seg-w { color: var(--purple); font-weight: 600; }
+    .seg-d { color: var(--text-muted); }
+
+    /* ─── HISTORY PAGE ─── */
+    .hist-list { display: flex; flex-direction: column; gap: 8px; }
+    .hist-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; display: flex; align-items: center; gap: 14px; }
+    .hist-icon { width: 38px; height: 38px; border-radius: 10px; background: var(--blue-dim); display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+    .hist-info { flex: 1; }
+    .hist-info .hn { font-weight: 600; font-size: 13px; }
+    .hist-info .hd { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .hist-stats { display: flex; gap: 20px; }
+    .hist-stat { text-align: right; }
+    .hist-stat .hv { font-weight: 700; font-size: 15px; }
+    .hist-stat .hl { font-size: 10px; color: var(--text-muted); }
+    .empty { text-align: center; padding: 60px 20px; color: var(--text-muted); }
+    .empty .ei { font-size: 36px; margin-bottom: 10px; }
+    .empty h3 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 5px; }
+
+    /* ─── SETTINGS PAGE ─── */
+    .settings-sec { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 14px; }
+    .settings-sec h3 { font-size: 13px; font-weight: 600; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+    .field input { background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; color: var(--text); font-size: 13px; outline: none; transition: border-color 0.15s; }
+    .field input:focus { border-color: var(--blue); }
+    .save-row { margin-top: 14px; }
+
+    .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .tinfo .tt { font-weight: 600; font-size: 13px; }
+    .tinfo .td { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .sw { position: relative; width: 42px; height: 22px; flex-shrink: 0; }
+    .sw input { opacity: 0; width: 0; height: 0; }
+    .sw-slider { position: absolute; inset: 0; background: var(--surface3); border-radius: 11px; cursor: pointer; transition: background 0.2s; }
+    .sw-slider::before { content: ''; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: var(--text-muted); border-radius: 50%; transition: transform 0.2s, background 0.2s; }
+    .sw input:checked + .sw-slider { background: var(--blue); }
+    .sw input:checked + .sw-slider::before { transform: translateX(20px); background: #fff; }
+
+    /* ─── BLUETOOTH MODAL ─── */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(4px); z-index: 1000; align-items: center; justify-content: center; }
+    .modal-bg.open { display: flex; }
+    .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 26px; width: 400px; max-width: 95vw; }
+    .modal h2 { font-size: 16px; font-weight: 700; margin-bottom: 5px; }
+    .modal .modal-sub { font-size: 12px; color: var(--text-muted); margin-bottom: 18px; }
+    .ble-device-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 9px; padding: 12px; margin-bottom: 14px; display: none; }
+    .ble-device-box.on { display: block; }
+    .ble-dev-name { font-weight: 600; font-size: 13px; color: var(--green); }
+    .ble-dev-status { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+    .modal-note { font-size: 11px; color: var(--text-muted); margin-bottom: 12px; line-height: 1.6; }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border); }
+
+    /* ─── HAMBURGER BUTTON ─── */
+    #hamburger-btn {
+      display: none; background: none; border: none; cursor: pointer;
+      color: var(--text); padding: 6px; border-radius: 8px; flex-shrink: 0;
+      width: 38px; height: 38px; align-items: center; justify-content: center;
+      touch-action: manipulation;
+    }
+    #hamburger-btn:hover { background: var(--surface2); }
+
+    /* ─── SIDEBAR CLOSE BUTTON ─── */
+    #sidebar-close {
+      display: none; position: absolute; top: 14px; right: 14px;
+      background: var(--surface3); border: 1px solid var(--border);
+      border-radius: 8px; cursor: pointer; color: var(--text);
+      width: 36px; height: 36px; align-items: center; justify-content: center;
+      font-size: 20px; line-height: 1; touch-action: manipulation;
+    }
+    #sidebar-close:hover { background: var(--surface2); }
+
+    /* ─── SIDEBAR OVERLAY ─── */
+    #sidebar-overlay {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.6); backdrop-filter: blur(2px);
+      z-index: 190; touch-action: manipulation;
+    }
+    #sidebar-overlay.open { display: block; }
+
+    /* ─── TABLET / iPAD RESPONSIVE ─── */
+    @media (max-width: 960px) {
+      html, body { overflow: auto; }
+      #app { height: auto; min-height: 100dvh; }
+      #main { min-height: 100dvh; }
+
+      /* Sidebar → off-canvas drawer */
+      #sidebar {
+        position: fixed; left: 0; top: 0; bottom: 0; height: 100%;
+        z-index: 200; transform: translateX(-100%);
+        transition: transform 0.28s cubic-bezier(0.4,0,0.2,1);
+        width: 280px; min-width: 280px;
+        padding-top: env(safe-area-inset-top);
+        padding-left: env(safe-area-inset-left);
+      }
+      #sidebar.open { transform: translateX(0); box-shadow: 4px 0 32px rgba(0,0,0,0.5); }
+
+      #sidebar-close { display: flex; }
+      #hamburger-btn { display: flex; }
+
+      .sidebar-logo { padding-right: 52px; }
+
+      /* Topbar */
+      #topbar { padding: 0 12px; gap: 10px; }
+      .topbar-title { font-size: 14px; }
+      #ble-label { display: none; }
+
+      /* Touch targets */
+      .btn { min-height: 44px; padding: 10px 16px; font-size: 14px; border-radius: 10px; }
+      .nav-item { min-height: 48px; padding: 12px 12px; font-size: 14px; touch-action: manipulation; }
+      .nav-icon { width: 20px; height: 20px; }
+
+      /* Plan grid: 2 columns */
+      .plan-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+
+      /* Dashboard: single column */
+      .dash-grid { grid-template-columns: 1fr; }
+      .dash-right { flex-direction: row; flex-wrap: wrap; }
+      .dash-right .card { flex: 1; min-width: 220px; }
+
+      /* Metrics: 2×2 */
+      .metrics-row { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+      .metric-value { font-size: 30px; }
+
+      /* Content */
+      #content { padding: 14px; }
+
+      /* Field grid: single column */
+      .field-grid { grid-template-columns: 1fr; }
+
+      /* History */
+      .hist-stats { gap: 12px; }
+    }
+
+    /* ─── PHONE ─── */
+    @media (max-width: 480px) {
+      .plan-grid { grid-template-columns: 1fr; }
+      .metric-value { font-size: 26px; }
+      .timer-display { font-size: 36px; }
+      .plan-bottom { flex-direction: column; gap: 10px; align-items: stretch; }
+      .plan-bottom .btn { width: 100%; justify-content: center; }
+      .hist-card { flex-direction: column; align-items: flex-start; gap: 10px; }
+      .hist-stats { width: 100%; justify-content: flex-start; }
+    }
+
+    /* ─── iOS safe-area padding ─── */
+    @supports (padding: max(0px)) {
+      #topbar {
+        padding-left: max(12px, env(safe-area-inset-left));
+        padding-right: max(12px, env(safe-area-inset-right));
+      }
+      #content {
+        padding-bottom: max(20px, env(safe-area-inset-bottom));
+      }
+    }
+
+    /* ─── Prevent callout & highlight on touch ─── */
+    button, .btn, .nav-item, .plan-card {
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── SIDEBAR OVERLAY ── -->
+  <div id="sidebar-overlay" onclick="closeSidebar()"></div>
+
+  <!-- ── SIDEBAR ── -->
+  <div id="sidebar">
+    <button id="sidebar-close" onclick="closeSidebar()" aria-label="關閉選單">✕</button>
+    <div class="sidebar-logo">
+      <h1>智慧騎行</h1>
+      <p>ThinkRider XXPRO 室內訓練應用</p>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-label">訓練</div>
+      <div class="nav-item active" data-page="plans" onclick="nav('plans')">
+        <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/>
+          <rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>
+        </svg>
+        計劃選擇
+      </div>
+      <div class="nav-item" data-page="dashboard" onclick="nav('dashboard')">
+        <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/>
+        </svg>
+        訓練儀表板
+      </div>
+      <div class="nav-label" style="margin-top:8px">資料</div>
+      <div class="nav-item" data-page="history" onclick="nav('history')">
+        <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M2 4h12M2 8h8M2 12h10"/>
+        </svg>
+        訓練記錄
+      </div>
+      <div class="nav-item" data-page="settings" onclick="nav('settings')">
+        <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="8" cy="8" r="2.5"/>
+          <path d="M8 1v1.5M8 13.5V15M15 8h-1.5M2.5 8H1M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1M12.3 12.3l-1.1-1.1M4.8 4.8L3.7 3.7"/>
+        </svg>
+        設定
+      </div>
+    </nav>
+
+    <div class="sidebar-stats">
+      <h3>本月統計</h3>
+      <div class="stat-row"><span class="label">訓練次數</span><span class="value" id="st-count">0</span></div>
+      <div class="stat-row"><span class="label">總時間</span><span class="value" id="st-time">0 分鐘</span></div>
+      <div class="stat-row"><span class="label">平均功率</span><span class="value" id="st-power">0 W</span></div>
+    </div>
+
+    <div class="sidebar-rider">
+      <div class="rider-card">
+        <div class="name" id="r-name">騎手</div>
+        <div class="meta" id="r-meta">-- 公斤</div>
+        <div class="rider-ftp" id="r-ftp">FTP: -- W</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MAIN ── -->
+  <div id="main">
+    <div id="topbar">
+      <button id="hamburger-btn" onclick="openSidebar()" aria-label="開啟選單">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="3" y1="6" x2="19" y2="6"/><line x1="3" y1="11" x2="19" y2="11"/><line x1="3" y1="16" x2="19" y2="16"/>
+        </svg>
+      </button>
+      <div class="topbar-title" id="topbar-title">計劃選擇</div>
+      <div class="sim-badge" id="sim-badge">模擬</div>
+      <div class="ble-status">
+        <div class="ble-dot" id="ble-dot"></div>
+        <span id="ble-label">未連接</span>
+      </div>
+      <button class="btn btn-ghost" onclick="openBleModal()">藍牙連接</button>
+    </div>
+
+    <div id="sim-banner">模擬模式 — 正在使用模擬感測器數據進行訓練</div>
+
+    <div id="content">
+
+      <!-- PLANS -->
+      <div class="page active" id="page-plans">
+        <div class="page-header">
+          <h2>選擇訓練計劃</h2>
+          <p>選擇一個結構化計劃開始您的訓練。</p>
+        </div>
+        <div class="plan-grid" id="plan-grid"></div>
+        <div class="plan-bottom">
+          <div>
+            <div class="sel-name" id="sel-name">尚未選擇計劃</div>
+            <div class="sel-desc" id="sel-desc">請在上方選擇一個訓練計劃。</div>
+          </div>
+          <button class="btn btn-primary" id="start-btn" onclick="startTraining()" disabled>開始訓練</button>
+        </div>
+      </div>
+
+      <!-- DASHBOARD -->
+      <div class="page" id="page-dashboard">
+        <div class="dash-grid">
+          <div class="dash-left">
+            <div class="metrics-row">
+              <div class="metric-card mc-power">
+                <div class="metric-label">功率</div>
+                <div class="metric-value" id="m-power">0</div>
+                <div class="metric-unit">瓦特</div>
+              </div>
+              <div class="metric-card mc-cadence">
+                <div class="metric-label">踏頻</div>
+                <div class="metric-value" id="m-cadence">0</div>
+                <div class="metric-unit">rpm</div>
+              </div>
+              <div class="metric-card mc-hr">
+                <div class="metric-label">心率</div>
+                <div class="metric-value" id="m-hr">--</div>
+                <div class="metric-unit">bpm</div>
+              </div>
+              <div class="metric-card mc-target">
+                <div class="metric-label">目標功率</div>
+                <div class="metric-value" id="m-target">0</div>
+                <div class="metric-unit">瓦特</div>
+              </div>
+            </div>
+            <div class="card">
+              <h3>功率輸出 vs 目標</h3>
+              <canvas id="training-chart" height="170"></canvas>
+            </div>
+          </div>
+          <div class="dash-right">
+            <div class="card">
+              <h3>已訓練時間</h3>
+              <div class="timer-display" id="timer-display">00:00</div>
+              <div class="progress-bar"><div class="progress-fill" id="timer-progress" style="width:0%"></div></div>
+              <div class="timer-btns">
+                <button class="btn btn-ghost" id="pause-btn" onclick="togglePause()">暫停</button>
+                <button class="btn btn-danger" onclick="stopTraining()">停止</button>
+              </div>
+            </div>
+            <div class="card">
+              <h3>當前階段</h3>
+              <div class="phase-name" id="phase-name">--</div>
+              <div class="phase-watts" id="phase-watts">-- <span>W 目標</span></div>
+              <div class="phase-rem" id="phase-rem">--</div>
+            </div>
+            <div class="card" style="flex:1;overflow:hidden;">
+              <h3>訓練計劃</h3>
+              <div class="seg-list" id="seg-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HISTORY -->
+      <div class="page" id="page-history">
+        <div class="page-header">
+          <h2>訓練記錄</h2>
+          <p>本裝置上所有已完成的訓練記錄。</p>
+        </div>
+        <div id="history-container"></div>
+      </div>
+
+      <!-- SETTINGS -->
+      <div class="page" id="page-settings">
+        <div class="page-header">
+          <h2>設定</h2>
+          <p>騎手資料與裝置偏好設定。</p>
+        </div>
+
+        <div class="settings-sec">
+          <h3>騎手資料</h3>
+          <div class="field-grid">
+            <div class="field"><label>姓名</label><input type="text" id="s-name" placeholder="您的姓名" /></div>
+            <div class="field"><label>體重（公斤）</label><input type="number" id="s-weight" placeholder="70" min="30" max="200" /></div>
+            <div class="field"><label>FTP（瓦特）</label><input type="number" id="s-ftp" placeholder="200" min="50" max="500" /></div>
+          </div>
+          <div class="save-row"><button class="btn btn-primary" onclick="saveProfile()">儲存資料</button></div>
+        </div>
+
+        <div class="settings-sec">
+          <h3>裝置設定</h3>
+          <div class="toggle-row">
+            <div class="tinfo">
+              <div class="tt">模擬模式</div>
+              <div class="td">在沒有訓練台的情況下產生模擬功率和踏頻數據。</div>
+            </div>
+            <label class="sw">
+              <input type="checkbox" id="sim-toggle" onchange="toggleSim()" />
+              <span class="sw-slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div class="tinfo">
+              <div class="tt">訓練台</div>
+              <div class="td" id="trainer-label">ThinkRider XXPRO（未連接）</div>
+            </div>
+            <button class="btn btn-ghost" onclick="openBleModal()">連接</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BLUETOOTH MODAL -->
+<div class="modal-bg" id="ble-modal">
+  <div class="modal">
+    <h2>藍牙連接</h2>
+    <div class="modal-sub">透過 FTMS 協議連接您的 ThinkRider XXPRO 訓練台。</div>
+
+    <div class="ble-device-box" id="ble-box">
+      <div class="ble-dev-name" id="ble-dev-name">--</div>
+      <div class="ble-dev-status">已透過藍牙 FTMS 連接</div>
+    </div>
+
+    <div id="ble-scan-area">
+      <p class="modal-note">請確保訓練台已開機且在藍牙範圍內。瀏覽器將提示您從列表中選擇裝置。</p>
+      <button class="btn btn-primary" onclick="scanBle()" id="scan-btn" style="width:100%">搜尋訓練台</button>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeBleModal()">關閉</button>
+      <button class="btn btn-danger" id="disconnect-btn" style="display:none" onclick="disconnectBle()">中斷連接</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════
+const S = {
+  plan: null,
+  training: false,
+  paused: false,
+  simMode: false,
+  bleConnected: false,
+  bleDevice: null,
+  bleServer: null,
+  ftmsControl: null,
+  elapsedSec: 0,
+  segIdx: 0,
+  segSec: 0,
+  powerHist: [],
+  targetHist: [],
+  power: 0,
+  cadence: 0,
+  hr: null,
+  target: 0,
+  timer: null,
+  simInterval: null,
+  chart: null,
+  miniCharts: {}
+};
+
+// ═══════════════════════════════════════════
+//  TRAINING PLANS
+// ═══════════════════════════════════════════
+const PLANS = [
+  {
+    id: 'warmup', name: '基礎熱身', desc: '有氧基礎配合節奏訓練',
+    dur: '30 分鐘', badge: '熱身', bc: 'b-warmup',
+    segs: [
+      { name: '熱身', w: 80, d: 5 }, { name: '有氧', w: 110, d: 10 },
+      { name: '節奏', w: 140, d: 10 }, { name: '緩和', w: 80, d: 5 }
+    ]
+  },
+  {
+    id: 'endurance', name: '耐力提升', desc: '漸進式穩態有氧訓練',
+    dur: '30 分鐘', badge: '耐力', bc: 'b-endurance',
+    segs: [
+      { name: '熱身', w: 85, d: 5 }, { name: '穩態一區', w: 130, d: 8 },
+      { name: '穩態二區', w: 150, d: 12 }, { name: '緩和', w: 90, d: 5 }
+    ]
+  },
+  {
+    id: 'interval', name: '間歇訓練', desc: '高強度訓練與恢復交替進行',
+    dur: '60 分鐘', badge: '間歇', bc: 'b-interval',
+    segs: [
+      { name: '熱身', w: 80, d: 10 },
+      { name: '高強度 1', w: 220, d: 5 }, { name: '恢復 1', w: 90, d: 5 },
+      { name: '高強度 2', w: 220, d: 5 }, { name: '恢復 2', w: 90, d: 5 },
+      { name: '高強度 3', w: 220, d: 5 }, { name: '恢復 3', w: 90, d: 5 },
+      { name: '穩態', w: 150, d: 15 }, { name: '緩和', w: 85, d: 5 }
+    ]
+  },
+  {
+    id: 'tempo', name: '節奏騎乘', desc: '持續次閾值強度有氧訓練',
+    dur: '60 分鐘', badge: '節奏', bc: 'b-tempo',
+    segs: [
+      { name: '熱身', w: 85, d: 10 }, { name: '節奏一', w: 170, d: 15 },
+      { name: '恢復', w: 100, d: 5 }, { name: '節奏二', w: 180, d: 20 },
+      { name: '緩和', w: 85, d: 10 }
+    ]
+  },
+  {
+    id: 'sweetspot', name: '甜蜜點訓練', desc: '反覆進行 88-93% FTP 區間訓練',
+    dur: '60 分鐘', badge: '甜蜜點', bc: 'b-sweetspot',
+    segs: [
+      { name: '熱身', w: 80, d: 8 },
+      { name: '甜蜜點 1', w: 160, d: 12 }, { name: '恢復 1', w: 95, d: 5 },
+      { name: '甜蜜點 2', w: 165, d: 12 }, { name: '恢復 2', w: 95, d: 5 },
+      { name: '甜蜜點 3', w: 170, d: 12 }, { name: '恢復 3', w: 95, d: 5 },
+      { name: '緩和', w: 80, d: 6 }
+    ]
+  },
+  {
+    id: 'free', name: '自由騎行', desc: '無結構的自由訓練，隨心所欲',
+    dur: '自由', badge: '自由', bc: 'b-free',
+    segs: [{ name: '自由騎行', w: 120, d: 9999 }]
+  }
+];
+
+// ═══════════════════════════════════════════
+//  NAVIGATION
+// ═══════════════════════════════════════════
+const PAGE_TITLES = { plans: '計劃選擇', dashboard: '訓練儀表板', history: '訓練記錄', settings: '設定' };
+
+// ─── SIDEBAR DRAWER (平板 / 手機) ───────────────
+function openSidebar() {
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('sidebar-overlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebar-overlay').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+function nav(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  const pe = document.getElementById('page-' + page);
+  if (pe) pe.classList.add('active');
+  const ne = document.querySelector(`.nav-item[data-page="${page}"]`);
+  if (ne) ne.classList.add('active');
+  document.getElementById('topbar-title').textContent = PAGE_TITLES[page] || '';
+  if (page === 'history') renderHistory();
+  if (page === 'settings') loadSettings();
+  // 平板/手機：切換頁面後自動關閉側欄
+  if (window.innerWidth <= 960) closeSidebar();
+}
+
+// ═══════════════════════════════════════════
+//  PLAN GRID
+// ═══════════════════════════════════════════
+function buildPlanGrid() {
+  const grid = document.getElementById('plan-grid');
+  grid.innerHTML = '';
+  PLANS.forEach((plan, i) => {
+    const cid = 'mc-' + plan.id;
+    const el = document.createElement('div');
+    el.className = 'plan-card';
+    el.innerHTML = `
+      <div class="plan-badge ${plan.bc}">${plan.badge}</div>
+      <h3>${plan.name}</h3>
+      <div class="plan-desc">${plan.desc}</div>
+      <div class="plan-dur">${plan.dur}</div>
+      <div class="plan-preview"><canvas id="${cid}"></canvas></div>
+    `;
+    el.onclick = () => selectPlan(i);
+    grid.appendChild(el);
+    requestAnimationFrame(() => drawMiniChart(cid, plan.segs));
+  });
+}
+
+function drawMiniChart(cid, segs) {
+  const canvas = document.getElementById(cid);
+  if (!canvas) return;
+  if (S.miniCharts[cid]) { S.miniCharts[cid].destroy(); }
+  S.miniCharts[cid] = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: segs.map(s => s.name),
+      datasets: [{ data: segs.map(s => s.w), backgroundColor: 'rgba(59,130,246,0.55)', borderColor: 'rgba(59,130,246,0.9)', borderWidth: 1, borderRadius: 2 }]
+    },
+    options: {
+      responsive: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: { x: { display: false }, y: { display: false } }
+    }
+  });
+}
+
+function selectPlan(i) {
+  S.plan = PLANS[i];
+  document.querySelectorAll('.plan-card').forEach((c, j) => c.classList.toggle('selected', i === j));
+  document.getElementById('sel-name').textContent = S.plan.name;
+  document.getElementById('sel-desc').textContent = `${S.plan.desc} — ${S.plan.dur}`;
+  document.getElementById('start-btn').disabled = false;
+}
+
+// ═══════════════════════════════════════════
+//  TRAINING CONTROL
+// ═══════════════════════════════════════════
+function startTraining() {
+  if (!S.plan) return;
+  S.training = true; S.paused = false;
+  S.elapsedSec = 0; S.segIdx = 0; S.segSec = 0;
+  S.powerHist = []; S.targetHist = [];
+  S.power = 0; S.cadence = 0; S.hr = null;
+
+  nav('dashboard');
+  initChart();
+  renderSegs();
+  updatePhase();
+
+  const seg = S.plan.segs[0];
+  S.target = seg.w;
+
+  // FTMS: 送出 Start or Resume 指令，再設定目標功率
+  if (S.bleConnected) {
+    ftmsWrite(new Uint8Array([OP_START_RESUME])).then(() => sendErg(seg.w));
+  }
+
+  clearInterval(S.timer);
+  S.timer = setInterval(tick, 1000);
+
+  const useSim = S.simMode || !S.bleConnected;
+  if (useSim) startSim();
+
+  document.getElementById('pause-btn').textContent = '暫停';
+  document.getElementById('sim-banner').classList.toggle('on', useSim);
+}
+
+function tick() {
+  if (S.paused || !S.training) return;
+  S.elapsedSec++;
+  S.segSec++;
+
+  const seg = S.plan.segs[S.segIdx];
+  const segTotalSecs = seg.d * 60;
+
+  if (S.segSec >= segTotalSecs && seg.d < 9999) {
+    if (S.segIdx < S.plan.segs.length - 1) {
+      S.segIdx++;
+      S.segSec = 0;
+      const ns = S.plan.segs[S.segIdx];
+      S.target = ns.w;
+      sendErg(ns.w);
+      renderSegs();
+    } else {
+      finishTraining(true);
+      return;
+    }
+  }
+
+  S.target = S.plan.segs[S.segIdx].w;
+  S.powerHist.push(S.power);
+  S.targetHist.push(S.target);
+  if (S.powerHist.length > 120) { S.powerHist.shift(); S.targetHist.shift(); }
+
+  const finiteSegs = S.plan.segs.filter(s => s.d < 9999);
+  const totalSecs = finiteSegs.reduce((a, s) => a + s.d * 60, 0);
+  updateDashboard(totalSecs);
+}
+
+function updateDashboard(totalSecs) {
+  const m = String(Math.floor(S.elapsedSec / 60)).padStart(2, '0');
+  const s = String(S.elapsedSec % 60).padStart(2, '0');
+  document.getElementById('timer-display').textContent = m + ':' + s;
+  if (totalSecs > 0) {
+    document.getElementById('timer-progress').style.width = Math.min(S.elapsedSec / totalSecs * 100, 100) + '%';
+  }
+  document.getElementById('m-power').textContent = S.power;
+  document.getElementById('m-cadence').textContent = S.cadence;
+  document.getElementById('m-hr').textContent = S.hr !== null ? S.hr : '--';
+  document.getElementById('m-target').textContent = S.target;
+  updatePhase();
+  updateChart();
+}
+
+function updatePhase() {
+  if (!S.plan) return;
+  const seg = S.plan.segs[S.segIdx];
+  document.getElementById('phase-name').textContent = seg.name;
+  document.getElementById('phase-watts').innerHTML = `${seg.w} <span>W 目標</span>`;
+  if (seg.d < 9999) {
+    const rem = seg.d * 60 - S.segSec;
+    const rm = String(Math.floor(rem / 60)).padStart(2, '0');
+    const rs = String(rem % 60).padStart(2, '0');
+    document.getElementById('phase-rem').textContent = rm + ':' + rs + ' 剩餘';
+  } else {
+    document.getElementById('phase-rem').textContent = '自由騎行';
+  }
+}
+
+function togglePause() {
+  S.paused = !S.paused;
+  document.getElementById('pause-btn').textContent = S.paused ? '繼續' : '暫停';
+  if (S.paused) { clearInterval(S.simInterval); }
+  else if (S.simMode || !S.bleConnected) { startSim(); }
+}
+
+function stopTraining() {
+  if (!confirm('確定要停止目前的訓練嗎？')) return;
+  finishTraining(false);
+}
+
+function finishTraining(save) {
+  clearInterval(S.timer); clearInterval(S.simInterval);
+  S.timer = null; S.simInterval = null; S.training = false;
+  // FTMS: 送出 Stop 指令（0x08 0x01 = Stop）
+  if (S.bleConnected) ftmsWrite(new Uint8Array([OP_STOP_PAUSE, 0x01]));
+  document.getElementById('sim-banner').classList.remove('on');
+  if (save && S.elapsedSec > 30) saveWorkout();
+  nav('plans');
+  updateStats();
+}
+
+function saveWorkout() {
+  const avg = S.powerHist.length ? Math.round(S.powerHist.reduce((a, b) => a + b, 0) / S.powerHist.length) : 0;
+  const rec = {
+    id: Date.now(),
+    planName: S.plan.name,
+    date: new Date().toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric' }),
+    durationMins: Math.round(S.elapsedSec / 60),
+    avgWatts: avg
+  };
+  const hist = getHistory();
+  hist.unshift(rec);
+  localStorage.setItem('sc_history', JSON.stringify(hist));
+}
+
+// ═══════════════════════════════════════════
+//  CHART
+// ═══════════════════════════════════════════
+function initChart() {
+  const canvas = document.getElementById('training-chart');
+  if (S.chart) { S.chart.destroy(); S.chart = null; }
+  S.chart = new Chart(canvas, {
+    type: 'bar',
+    data: {
+      labels: Array(120).fill(''),
+      datasets: [
+        { type: 'bar', label: '目標', data: Array(120).fill(0), backgroundColor: 'rgba(168,85,247,0.2)', borderColor: 'rgba(168,85,247,0.6)', borderWidth: 1, order: 2 },
+        { type: 'line', label: '實際', data: Array(120).fill(0), borderColor: 'rgba(59,130,246,1)', backgroundColor: 'rgba(59,130,246,0.08)', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.4, order: 1 }
+      ]
+    },
+    options: {
+      responsive: true, animation: { duration: 0 },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#8888a0', font: { size: 10 }, boxWidth: 12, padding: 12 } },
+        tooltip: { backgroundColor: '#16161a', borderColor: '#2e2e38', borderWidth: 1, titleColor: '#8888a0', bodyColor: '#e8e8f0' }
+      },
+      scales: {
+        x: { display: false },
+        y: { grid: { color: 'rgba(46,46,56,0.5)' }, ticks: { color: '#8888a0', font: { size: 10 } }, title: { display: true, text: '瓦特', color: '#8888a0', font: { size: 10 } } }
+      }
+    }
+  });
+}
+
+function updateChart() {
+  if (!S.chart) return;
+  const N = 120;
+  const pad = arr => { const o = Array(N).fill(0); arr.forEach((v, i) => { o[N - arr.length + i] = v; }); return o; };
+  S.chart.data.datasets[0].data = pad(S.targetHist);
+  S.chart.data.datasets[1].data = pad(S.powerHist);
+  S.chart.update('none');
+}
+
+// ═══════════════════════════════════════════
+//  SEGMENT LIST
+// ═══════════════════════════════════════════
+function renderSegs() {
+  const list = document.getElementById('seg-list');
+  list.innerHTML = '';
+  S.plan.segs.forEach((seg, i) => {
+    const el = document.createElement('div');
+    el.className = 'seg-item' + (i === S.segIdx ? ' active' : i < S.segIdx ? ' done' : '');
+    el.innerHTML = `<div class="seg-dot"></div><div class="seg-name">${seg.name}</div><div class="seg-w">${seg.w}W</div><div class="seg-d">${seg.d < 9999 ? seg.d + '分' : '自由'}</div>`;
+    list.appendChild(el);
+  });
+}
+
+// ═══════════════════════════════════════════
+//  SIMULATION
+// ═══════════════════════════════════════════
+function startSim() {
+  clearInterval(S.simInterval);
+  S.simInterval = setInterval(() => {
+    if (!S.training || S.paused) return;
+    S.power = Math.max(0, S.target + Math.round(Math.random() * 20 - 10));
+    S.cadence = Math.round(85 + Math.random() * 10 - 5);
+    document.getElementById('m-power').textContent = S.power;
+    document.getElementById('m-cadence').textContent = S.cadence;
+  }, 500);
+}
+
+// ═══════════════════════════════════════════
+//  BLUETOOTH
+// ═══════════════════════════════════════════
+//  FTMS UUIDs (Bluetooth SIG standard)
+const FTMS_SERVICE        = 0x1826; // Fitness Machine Service
+const FTMS_BIKE_DATA      = 0x2AD2; // Indoor Bike Data
+const FTMS_CONTROL_POINT  = 0x2AD9; // Fitness Machine Control Point
+const FTMS_STATUS         = 0x2ADA; // Fitness Machine Status
+const HR_SERVICE          = 0x180D; // Heart Rate Service
+const HR_MEASUREMENT      = 0x2A37; // Heart Rate Measurement
+
+// FTMS Control Point opcodes
+const OP_REQUEST_CONTROL  = 0x00;
+const OP_START_RESUME     = 0x07;
+const OP_STOP_PAUSE       = 0x08;
+const OP_SET_TARGET_POWER = 0x05;
+
+async function scanBle() {
+  // 偵測 iOS / iPadOS
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  if (!navigator.bluetooth) {
+    if (isIOS) {
+      const go = confirm(
+        '⚠️ iPad / iPhone 藍牙說明\n\n' +
+        'Safari 不支援 Web Bluetooth。\n\n' +
+        '請使用以下其中一個瀏覽器：\n' +
+        '• Bluefy（App Store 免費下載）\n' +
+        '• WebBLE（App Store）\n\n' +
+        '點「確定」前往 Bluefy 下載頁面。'
+      );
+      if (go) window.open('https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055', '_blank');
+    } else {
+      alert('此瀏覽器不支援 Web Bluetooth。\n請使用桌面版或 Android 版的 Chrome 或 Edge 瀏覽器。');
+    }
+    return;
+  }
+  const btn = document.getElementById('scan-btn');
+  btn.textContent = '搜尋中…'; btn.disabled = true;
+  try {
+    // 顯示附近所有藍牙裝置，讓使用者自行選擇訓練台
+    // optionalServices 宣告連線後需要存取的 GATT service
+    const device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [FTMS_SERVICE, HR_SERVICE]
+    });
+
+    S.bleDevice = device;
+    device.addEventListener('gattserverdisconnected', onBleDrop);
+
+    const server = await device.gatt.connect();
+    S.bleServer = server;
+
+    // ── FTMS Service ─────────────────────────────
+    try {
+      const ftms = await server.getPrimaryService(FTMS_SERVICE);
+
+      // Indoor Bike Data notifications
+      try {
+        const bikeChar = await ftms.getCharacteristic(FTMS_BIKE_DATA);
+        await bikeChar.startNotifications();
+        bikeChar.addEventListener('characteristicvaluechanged', onBikeData);
+      } catch(e) { console.warn('Indoor Bike Data 不可用:', e); }
+
+      // Fitness Machine Control Point
+      try {
+        const cp = await ftms.getCharacteristic(FTMS_CONTROL_POINT);
+        await cp.startNotifications();
+        cp.addEventListener('characteristicvaluechanged', onFtmsResponse);
+        S.ftmsControl = cp;
+        // 向訓練台請求控制權
+        await ftmsWrite(new Uint8Array([OP_REQUEST_CONTROL]));
+      } catch(e) { console.warn('FTMS Control Point 不可用:', e); }
+
+    } catch(e) { console.warn('FTMS Service 不可用:', e); }
+
+    // ── Heart Rate Service ────────────────────────
+    try {
+      const hr = await server.getPrimaryService(HR_SERVICE);
+      const hrChar = await hr.getCharacteristic(HR_MEASUREMENT);
+      await hrChar.startNotifications();
+      hrChar.addEventListener('characteristicvaluechanged', onHRData);
+    } catch(e) { console.warn('心率服務不可用:', e); }
+
+    S.bleConnected = true;
+    setBleUI(device.name || 'ThinkRider XXPRO', true);
+
+  } catch(e) {
+    // 使用者取消選擇（NotFoundError / AbortError）→ 靜默處理，不彈錯誤
+    const cancelled = e.name === 'NotFoundError' || e.name === 'AbortError';
+    if (!cancelled) {
+      // ── 修正3：e.message 在部分實作中為 undefined，改用多層 fallback ──
+      const msg = e.message || e.toString?.() || (typeof e === 'string' ? e : '未知錯誤');
+      console.error('BLE 連線錯誤:', e);
+      alert('藍牙連線失敗：' + msg +
+        '\n\n提示：請確認\n• 裝置電源已開啟並在附近\n• iPad 藍牙權限已授予 Bluefy\n• 訓練台未被其他裝置佔用');
+    }
+  }
+  btn.textContent = '搜尋訓練台'; btn.disabled = false;
+}
+
+// ── 修正2：writeValueWithResponse → 多層 fallback ───────────────────────────
+// Bluefy / 舊版 WebBLE 對 writeValueWithResponse 支援不一致
+async function ftmsWrite(bytes) {
+  if (!S.ftmsControl) return;
+  const buf = bytes instanceof Uint8Array ? bytes.buffer : bytes;
+  try {
+    // 優先使用 writeValueWithResponse（FTMS CP 規格要求有回應）
+    if (typeof S.ftmsControl.writeValueWithResponse === 'function') {
+      await S.ftmsControl.writeValueWithResponse(buf);
+    } else if (typeof S.ftmsControl.writeValue === 'function') {
+      await S.ftmsControl.writeValue(buf);
+    } else {
+      await S.ftmsControl.writeValueWithoutResponse(buf);
+    }
+  } catch(e) {
+    console.warn('FTMS 指令寫入失敗，嘗試 writeValueWithoutResponse:', e);
+    try { await S.ftmsControl.writeValueWithoutResponse(buf); } catch(_) {}
+  }
+}
+
+// 處理 Control Point 回應 (opcode 0x80 = Response Code)
+function onFtmsResponse(ev) {
+  const d = ev.target.value;
+  if (d.getUint8(0) === 0x80) {
+    const reqOp = d.getUint8(1);
+    const result = d.getUint8(2); // 0x01 = Success
+    if (result !== 0x01) {
+      console.warn(`FTMS 指令 0x${reqOp.toString(16).padStart(2,'0')} 失敗，錯誤碼: 0x${result.toString(16)}`);
+    }
+  }
+}
+
+// Indoor Bike Data 解析（依 FTMS 規格 Table 4.9）
+// Flags 16-bit:
+//   bit0: More Data (0=Instant Speed included)
+//   bit1: Avg Speed present
+//   bit2: Instant Cadence present   ← 0.5 rpm/LSB
+//   bit3: Avg Cadence present
+//   bit4: Total Distance present    ← uint24, 1m/LSB
+//   bit5: Resistance Level present  ← sint16
+//   bit6: Instant Power present     ← sint16, 1W/LSB
+//   bit7: Avg Power present
+//   bit8: Expended Energy present   ← uint16+uint8+uint8
+//   bit9: Heart Rate present        ← uint8
+//   bit10: Metabolic Equivalent
+//   bit11: Elapsed Time present     ← uint16
+//   bit12: Remaining Time present   ← uint16
+function onBikeData(ev) {
+  const d = ev.target.value;
+  if (d.byteLength < 2) return;
+  const flags = d.getUint16(0, true);
+  let off = 2;
+
+  // bit0=0 → Instantaneous Speed present (uint16, 0.01 km/h per LSB)
+  if (!(flags & 0x0001)) off += 2;
+  // bit1 → Average Speed (uint16)
+  if (flags & 0x0002) off += 2;
+  // bit2 → Instantaneous Cadence (uint16, 0.5 rpm per LSB)
+  if (flags & 0x0004) {
+    if (off + 2 <= d.byteLength) {
+      S.cadence = Math.round(d.getUint16(off, true) * 0.5);
+    }
+    off += 2;
+  }
+  // bit3 → Average Cadence (uint16)
+  if (flags & 0x0008) off += 2;
+  // bit4 → Total Distance (uint24)
+  if (flags & 0x0010) off += 3;
+  // bit5 → Resistance Level (sint16)
+  if (flags & 0x0020) off += 2;
+  // bit6 → Instantaneous Power (sint16, 1W per LSB)
+  if (flags & 0x0040) {
+    if (off + 2 <= d.byteLength) {
+      S.power = d.getInt16(off, true);
+    }
+    off += 2;
+  }
+}
+
+function onHRData(ev) {
+  const d = ev.target.value;
+  const flags = d.getUint8(0);
+  S.hr = (flags & 0x01) ? d.getUint16(1, true) : d.getUint8(1);
+}
+
+// 送出 ERG 目標功率（Set Target Power, opcode 0x05, Int16LE）
+async function sendErg(watts) {
+  if (!S.ftmsControl || !S.bleConnected) return;
+  const buf = new Uint8Array(3);
+  buf[0] = OP_SET_TARGET_POWER;
+  new DataView(buf.buffer).setInt16(1, Math.round(watts), true);
+  await ftmsWrite(buf);
+}
+
+function onBleDrop() {
+  S.bleConnected = false; S.bleServer = null; S.ftmsControl = null;
+  setBleUI('未連接', false);
+  if (S.training && !S.simMode) {
+    startSim();
+    document.getElementById('sim-banner').classList.add('on');
+  }
+}
+
+async function disconnectBle() {
+  if (S.bleDevice && S.bleDevice.gatt.connected) S.bleDevice.gatt.disconnect();
+  onBleDrop(); closeBleModal();
+}
+
+function setBleUI(label, connected) {
+  document.getElementById('ble-dot').classList.toggle('connected', connected);
+  document.getElementById('ble-label').textContent = connected ? label : '未連接';
+  document.getElementById('ble-box').classList.toggle('on', connected);
+  document.getElementById('ble-dev-name').textContent = label;
+  document.getElementById('disconnect-btn').style.display = connected ? '' : 'none';
+  document.getElementById('scan-btn').style.display = connected ? 'none' : '';
+  document.getElementById('trainer-label').textContent = connected ? `${label}（已連接）` : 'ThinkRider XXPRO（未連接）';
+}
+
+function openBleModal() { document.getElementById('ble-modal').classList.add('open'); }
+function closeBleModal() { document.getElementById('ble-modal').classList.remove('open'); }
+document.getElementById('ble-modal').addEventListener('click', e => { if (e.target === document.getElementById('ble-modal')) closeBleModal(); });
+
+// ═══════════════════════════════════════════
+//  SIMULATION MODE TOGGLE
+// ═══════════════════════════════════════════
+function toggleSim() {
+  S.simMode = document.getElementById('sim-toggle').checked;
+  document.getElementById('sim-badge').classList.toggle('on', S.simMode);
+  localStorage.setItem('sc_sim', S.simMode ? '1' : '0');
+}
+
+// ═══════════════════════════════════════════
+//  HISTORY
+// ═══════════════════════════════════════════
+function getHistory() {
+  try { return JSON.parse(localStorage.getItem('sc_history') || '[]'); } catch { return []; }
+}
+
+function renderHistory() {
+  const el = document.getElementById('history-container');
+  const hist = getHistory();
+  if (!hist.length) {
+    el.innerHTML = `<div class="empty"><div class="ei">&#128690;</div><h3>尚無訓練記錄</h3><p>完成一次訓練後，記錄將會顯示在這裡。</p></div>`;
+    return;
+  }
+  el.innerHTML = '<div class="hist-list">' + hist.map(r => `
+    <div class="hist-card">
+      <div class="hist-icon">&#128690;</div>
+      <div class="hist-info">
+        <div class="hn">${r.planName}</div>
+        <div class="hd">${r.date}</div>
+      </div>
+      <div class="hist-stats">
+        <div class="hist-stat"><div class="hv">${r.durationMins}</div><div class="hl">分鐘</div></div>
+        <div class="hist-stat"><div class="hv">${r.avgWatts}</div><div class="hl">均功率 W</div></div>
+      </div>
+    </div>`).join('') + '</div>';
+}
+
+function updateStats() {
+  const hist = getHistory();
+  const now = new Date();
+  const month = hist.filter(r => {
+    const d = new Date(r.date); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+  });
+  document.getElementById('st-count').textContent = month.length;
+  document.getElementById('st-time').textContent = month.reduce((a, r) => a + r.durationMins, 0) + ' 分鐘';
+  const ap = month.length ? Math.round(month.reduce((a, r) => a + r.avgWatts, 0) / month.length) : 0;
+  document.getElementById('st-power').textContent = ap + ' W';
+}
+
+// ═══════════════════════════════════════════
+//  SETTINGS / PROFILE
+// ═══════════════════════════════════════════
+function getProfile() {
+  try { return JSON.parse(localStorage.getItem('sc_profile') || '{}'); } catch { return {}; }
+}
+
+function loadSettings() {
+  const p = getProfile();
+  document.getElementById('s-name').value = p.name || '';
+  document.getElementById('s-weight').value = p.weight || '';
+  document.getElementById('s-ftp').value = p.ftp || '';
+  document.getElementById('sim-toggle').checked = S.simMode;
+}
+
+function saveProfile() {
+  const p = {
+    name: document.getElementById('s-name').value.trim() || 'Rider',
+    weight: parseInt(document.getElementById('s-weight').value) || 70,
+    ftp: parseInt(document.getElementById('s-ftp').value) || 200
+  };
+  localStorage.setItem('sc_profile', JSON.stringify(p));
+  applyProfile(p);
+  alert('資料已儲存。');
+}
+
+function applyProfile(p) {
+  document.getElementById('r-name').textContent = p.name || '騎手';
+  document.getElementById('r-meta').textContent = (p.weight || '--') + ' 公斤';
+  document.getElementById('r-ftp').textContent = 'FTP: ' + (p.ftp || '--') + ' W';
+}
+
+// ═══════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════
+(function init() {
+  S.simMode = localStorage.getItem('sc_sim') === '1';
+  document.getElementById('sim-badge').classList.toggle('on', S.simMode);
+  applyProfile(getProfile());
+  updateStats();
+  buildPlanGrid();
+})();
+</script>
+</body>
+</html>

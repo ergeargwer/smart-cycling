@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "智慧騎行 Smart Cycling"
+version = "1.0.0"
+id = "artifacts/smart-cycling"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 20534
+
+[services.development]
+run = "pnpm --filter @workspace/smart-cycling run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/smart-cycling", "run", "build" ]
+publicDir = "artifacts/smart-cycling/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "20534"
+BASE_PATH = "/"
