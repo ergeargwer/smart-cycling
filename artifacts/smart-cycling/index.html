@@ -348,6 +348,30 @@
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
     }
+
+    /* ─── DASHBOARD TAB SWITCHER ─── */
+    .dash-tabs {
+      display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap;
+    }
+    .dash-tab {
+      padding: 7px 20px; border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface2); color: var(--text-muted);
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+      touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+      min-height: 36px;
+    }
+    .dash-tab:hover { background: var(--surface3); color: var(--text); }
+    .dash-tab.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+    /* ─── CHASE CANVAS ─── */
+    #chase-panel { display: none; }
+    #chase-panel.active { display: block; }
+    #chase-canvas {
+      display: block; width: 100%; height: 380px;
+      border-radius: 8px; background: transparent;
+    }
   </style>
 </head>
 <body>
@@ -450,8 +474,16 @@
 
       <!-- DASHBOARD -->
       <div class="page" id="page-dashboard">
+
+        <!-- 模式切換 Tab -->
+        <div class="dash-tabs">
+          <button class="dash-tab active" id="tab-data"  onclick="switchDashTab('data')">數據模式</button>
+          <button class="dash-tab"        id="tab-chase" onclick="switchDashTab('chase')">追逐模式</button>
+        </div>
+
         <div class="dash-grid">
           <div class="dash-left">
+            <!-- 4 個指標卡（兩個模式都顯示） -->
             <div class="metrics-row">
               <div class="metric-card mc-power">
                 <div class="metric-label">功率</div>
@@ -474,11 +506,20 @@
                 <div class="metric-unit">瓦特</div>
               </div>
             </div>
-            <div class="card">
+
+            <!-- 數據模式：功率圖表 -->
+            <div class="card" id="data-panel">
               <h3>功率輸出 vs 目標</h3>
               <canvas id="training-chart" height="170"></canvas>
             </div>
+
+            <!-- 追逐模式：杜賓犬動畫 -->
+            <div class="card" id="chase-panel">
+              <canvas id="chase-canvas"></canvas>
+            </div>
           </div>
+
+          <!-- 右欄（兩個模式共用） -->
           <div class="dash-right">
             <div class="card">
               <h3>已訓練時間</h3>
@@ -757,6 +798,8 @@ function startTraining() {
   initChart();
   renderSegs();
   updatePhase();
+  // 追逐模式：如果 tab 在追逐模式則重新啟動，否則清除 isFinished
+  if (chaseCanvas) { chaseCanvas.isFinished = false; chaseCanvas.isRunning = false; }
 
   const seg = S.plan.segs[0];
   S.target = seg.w;
@@ -802,6 +845,9 @@ function tick() {
   S.powerHist.push(S.power);
   S.targetHist.push(S.target);
   if (S.powerHist.length > 120) { S.powerHist.shift(); S.targetHist.shift(); }
+
+  // 追逐模式：每秒更新距離與休息狀態
+  if (chaseCanvas) chaseCanvas.update(S.power, S.target, S.paused);
 
   const finiteSegs = S.plan.segs.filter(s => s.d < 9999);
   const totalSecs = finiteSegs.reduce((a, s) => a + s.d * 60, 0);
@@ -856,6 +902,11 @@ function finishTraining(save) {
   // FTMS: 送出 Stop 指令（0x08 0x01 = Stop）
   if (S.bleConnected) ftmsWrite(new Uint8Array([OP_STOP_PAUSE, 0x01]));
   document.getElementById('sim-banner').classList.remove('on');
+  // 追逐模式：顯示完成畫面後停止動畫
+  if (chaseCanvas) {
+    chaseCanvas.finish();
+    setTimeout(() => { if (chaseCanvas) chaseCanvas.stop(); }, 2500);
+  }
   if (save && S.elapsedSec > 30) saveWorkout();
   nav('plans');
   updateStats();
@@ -1245,6 +1296,626 @@ function applyProfile(p) {
   document.getElementById('r-name').textContent = p.name || '騎手';
   document.getElementById('r-meta').textContent = (p.weight || '--') + ' 公斤';
   document.getElementById('r-ftp').textContent = 'FTP: ' + (p.ftp || '--') + ' W';
+}
+
+// ═══════════════════════════════════════════
+//  CHASE MODE CANVAS v2 — 杜賓犬追逐騎手動畫
+// ═══════════════════════════════════════════
+class ChaseModeCanvas {
+  constructor(canvas) {
+    this.canvas    = canvas;
+    this.ctx       = canvas.getContext('2d');
+    this.rafId     = 0;
+    this.startTime = 0;
+    this.lastFrame = 0;
+    this.elapsed   = 0;
+
+    // 距離狀態
+    this.distance         = 40;
+    this.MIN_DIST         = 0;
+    this.MAX_DIST         = 80;
+    this.DANGER_THRESHOLD = 10;
+    this.SAFE_THRESHOLD   = 70;
+
+    // 路面捲動
+    this.roadOffset = 0;
+
+    // 小狗狀態機：'chasing' | 'resting' | 'returning'
+    this.dogState    = 'chasing';
+    this.restCountdown = 0;
+    this.nextRestIn  = 0;
+    this.tickAccum   = 0;
+    this.dogReturnX  = 0;
+    this.dogScreenX  = 0;
+
+    // 危險脈衝
+    this.dangerPulse = 0;
+
+    // 訓練狀態
+    this.currentPower = 0;
+    this.targetPower  = 80;
+    this.isPaused     = false;
+    this.isFinished   = false;
+    this.isRunning    = false;
+
+    this._scheduleNextRest();
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+  }
+
+  // ── 公開 API ─────────────────────────────
+
+  resize() {
+    const parent = this.canvas.parentElement;
+    if (parent) {
+      this.canvas.width  = parent.clientWidth || 800;
+      this.canvas.height = 380;
+    }
+  }
+
+  start() {
+    this.isRunning  = true;
+    this.isFinished = false;
+    this.distance   = 40;
+    this.dogState   = 'chasing';
+    this.elapsed    = 0;
+    this.startTime  = performance.now();
+    this.lastFrame  = this.startTime;
+    this.dogScreenX = this._calcTargetDogScreenX();
+    this._scheduleNextRest();
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this._loop();
+  }
+
+  stop() {
+    this.isRunning  = false;
+    this.isFinished = true;
+    cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+  }
+
+  /** 每秒由訓練 tick 呼叫 */
+  update(currentPower, targetPower, isPaused) {
+    this.currentPower = currentPower;
+    this.targetPower  = targetPower > 0 ? targetPower : 80;
+    this.isPaused     = isPaused;
+    if (isPaused || !this.isRunning) return;
+
+    this.tickAccum += 1;
+
+    // 距離計算（chasing 狀態才更新）
+    if (this.dogState === 'chasing') {
+      const ratio = Math.max(0.3, Math.min(1.5, this.currentPower / this.targetPower));
+      const delta = (ratio - 1.0) * 2.5;
+      this.distance = Math.max(this.MIN_DIST, Math.min(this.MAX_DIST, this.distance + delta));
+    }
+
+    // 休息計時
+    this.nextRestIn -= 1;
+    if (this.dogState === 'chasing' && this.nextRestIn <= 0) {
+      this._enterResting();
+    }
+    if (this.dogState === 'resting') {
+      this.restCountdown -= 1;
+      if (this.restCountdown <= 0) this._enterReturning();
+    }
+  }
+
+  finish() {
+    this.isFinished = true;
+  }
+
+  // ── 休息狀態機 ────────────────────────────
+
+  _scheduleNextRest() {
+    this.nextRestIn = 18 + Math.random() * 12;
+  }
+
+  _enterResting() {
+    this.dogState      = 'resting';
+    this.restCountdown = 5 + Math.random() * 5;
+    this.dogScreenX    = this.canvas.width + 120;
+    this._scheduleNextRest();
+  }
+
+  _enterReturning() {
+    this.dogState   = 'returning';
+    this.dogReturnX = this.canvas.width + 120;
+    this.dogScreenX = this.canvas.width + 120;
+  }
+
+  // ── 動畫主迴圈 ────────────────────────────
+
+  _loop() {
+    this.rafId = requestAnimationFrame((now) => {
+      const dt = Math.min((now - this.lastFrame) / 1000, 0.05);
+      this.lastFrame = now;
+
+      if (!this.isPaused && this.isRunning) {
+        this.elapsed += dt;
+        const speed = Math.max(1, this.currentPower / 30);
+        this.roadOffset = (this.roadOffset + speed * dt * 80) % 100;
+        this._updateDogScreenX(dt);
+        if (this.distance <= this.DANGER_THRESHOLD) {
+          this.dangerPulse += dt * 4;
+        }
+      }
+
+      this._draw();
+      if (this.isRunning || !this.isFinished) this._loop();
+    });
+  }
+
+  _calcTargetDogScreenX() {
+    const W = this.canvas.width;
+    const cyclistX = W * 0.25;
+    const t = Math.max(0, Math.min(1, this.distance / this.MAX_DIST));
+    return cyclistX + 70 + t * (W - cyclistX - 70 + 80);
+  }
+
+  _updateDogScreenX(dt) {
+    if (this.dogState === 'resting') {
+      this.dogScreenX = this.canvas.width + 120;
+      return;
+    }
+    if (this.dogState === 'returning') {
+      const targetX = this._calcTargetDogScreenX();
+      const speed   = 800;
+      if (this.dogScreenX > targetX + 5) {
+        this.dogScreenX -= speed * dt;
+      } else {
+        this.dogScreenX = targetX;
+        this.dogState   = 'chasing';
+      }
+      return;
+    }
+    // chasing：平滑跟隨
+    const targetX = this._calcTargetDogScreenX();
+    const diff    = targetX - this.dogScreenX;
+    this.dogScreenX += diff * Math.min(1, dt * 2);
+  }
+
+  // ── 繪製 ─────────────────────────────────
+
+  _draw() {
+    const c = this.ctx;
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    c.clearRect(0, 0, W, H);
+
+    this._drawBackground(W, H);
+    this._drawRoad(W, H);
+    this._drawCyclist(W, H);
+
+    const dogVisible = this.dogScreenX < W + 100;
+    if (dogVisible) this._drawDog(W, H);
+
+    this._drawHUD(W, H, dogVisible);
+    if (this.isFinished) this._drawFinished(W, H);
+  }
+
+  _drawBackground(W, H) {
+    const c = this.ctx;
+    const grad = c.createLinearGradient(0, 0, 0, H * 0.6);
+    grad.addColorStop(0, '#05050f');
+    grad.addColorStop(1, '#0d0d20');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, W, H * 0.6);
+
+    // 星星
+    c.fillStyle = 'rgba(255,255,255,0.6)';
+    const stars = [
+      [0.05,0.05],[0.12,0.12],[0.22,0.04],[0.33,0.09],
+      [0.45,0.03],[0.55,0.14],[0.65,0.06],[0.75,0.11],
+      [0.85,0.04],[0.93,0.08],[0.18,0.18],[0.48,0.17],
+      [0.70,0.18],[0.90,0.16]
+    ];
+    for (const [rx, ry] of stars) {
+      c.beginPath(); c.arc(rx * W, ry * H, 1.2, 0, Math.PI * 2); c.fill();
+    }
+
+    // 遠山剪影
+    c.fillStyle = '#0a0a1a';
+    c.beginPath();
+    c.moveTo(0, H * 0.55);
+    const peaks = [
+      [0.05,0.38],[0.15,0.28],[0.25,0.42],[0.38,0.22],
+      [0.50,0.35],[0.62,0.25],[0.74,0.38],[0.85,0.30],
+      [0.95,0.40],[1.0,0.55]
+    ];
+    for (const [px, py] of peaks) c.lineTo(px * W, py * H);
+    c.lineTo(W, H * 0.6); c.lineTo(0, H * 0.6); c.closePath(); c.fill();
+  }
+
+  _drawRoad(W, H) {
+    const c       = this.ctx;
+    const groundY = H * 0.60;
+    const roadH   = H - groundY;
+
+    const rg = c.createLinearGradient(0, groundY, 0, H);
+    rg.addColorStop(0, '#1c1c1c'); rg.addColorStop(1, '#141414');
+    c.fillStyle = rg;
+    c.fillRect(0, groundY, W, roadH);
+
+    c.strokeStyle = '#3a3a3a'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, groundY); c.lineTo(W, groundY); c.stroke();
+    c.strokeStyle = '#2a2a2a';
+    c.beginPath(); c.moveTo(0, H - 6); c.lineTo(W, H - 6); c.stroke();
+
+    c.strokeStyle = '#3d3d3d'; c.lineWidth = 4;
+    c.setLineDash([60, 40]);
+    c.lineDashOffset = this.roadOffset * -1;
+    c.beginPath();
+    c.moveTo(0, groundY + roadH * 0.45);
+    c.lineTo(W, groundY + roadH * 0.45);
+    c.stroke();
+    c.setLineDash([]);
+  }
+
+  _groundY(H) { return H * 0.60; }
+
+  // ── 騎手 ─────────────────────────────────
+
+  _drawCyclist(W, H) {
+    const c  = this.ctx;
+    const gY = this._groundY(H);
+    const x  = W * 0.25;
+    const t  = this.elapsed;
+
+    c.save();
+    c.translate(x, gY);
+    c.scale(-1.6, 1.6);
+    this._drawCyclistShape(c, t);
+    c.restore();
+  }
+
+  _drawCyclistShape(c, t) {
+    const pedalT = t * 3.5;
+
+    // ── 真實公路車幾何比例（以輪子半徑 R=24 為基準單位）──
+    // 真實 700c 公路車：軸距/輪徑 ≈ 1.41，BB 略低於軸心，座管長 ≈ 1.58R
+    const R   = 24;
+    const axY = -R;                       // 輪軸高度（輪底觸地 y=0）
+    const rAx = -35, fAx = 35;           // 後軸 x=-35, 前軸 x=35 → 軸距 70px = 2.92R ✓
+    const bb  = [0,   axY + 5];          // BB 低於軸心 5px（BB drop ≈ 0.21R）✓
+    const stT = [-6,  bb[1] - 38];       // 座管頂端（座管長 38px = 1.58R）✓
+    const htB = [27,  axY - 9];          // 頭管下端
+    const htT = [25,  axY - 22];         // 頭管上端（頭管高 13px = 0.54R）✓
+
+    // ── 車輪 ──
+    const drawWheel = (cx) => {
+      c.strokeStyle = '#444'; c.lineWidth = 3.5;
+      c.beginPath(); c.arc(cx, axY, R, 0, Math.PI * 2); c.stroke();     // 輪胎外徑
+      c.strokeStyle = '#777'; c.lineWidth = 2;
+      c.beginPath(); c.arc(cx, axY, R - 4, 0, Math.PI * 2); c.stroke(); // 輪框內徑
+      c.strokeStyle = 'rgba(180,180,180,0.45)'; c.lineWidth = 1;
+      for (let i = 0; i < 10; i++) {                                      // 細輻條
+        const a = (i / 10) * Math.PI * 2 + t * 2.5;
+        c.beginPath(); c.moveTo(cx, axY);
+        c.lineTo(cx + Math.cos(a) * (R - 4), axY + Math.sin(a) * (R - 4)); c.stroke();
+      }
+      c.fillStyle = '#bbb';
+      c.beginPath(); c.arc(cx, axY, 3.5, 0, Math.PI * 2); c.fill();     // 花鼓
+    };
+    drawWheel(rAx); drawWheel(fAx);
+
+    c.lineCap = 'round';
+
+    // ── 車架細管（公路車幾何）──
+    // 鏈條架 chain stay（bb → 後軸）
+    c.strokeStyle = '#60a5fa'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(rAx, axY); c.lineTo(bb[0], bb[1]); c.stroke();
+    // 後上叉 seat stay（後軸 → 座管頂）
+    c.lineWidth = 2;
+    c.beginPath(); c.moveTo(rAx, axY); c.lineTo(stT[0], stT[1]); c.stroke();
+    // 座管 seat tube（bb → 座管頂）
+    c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(bb[0], bb[1]); c.lineTo(stT[0], stT[1]); c.stroke();
+    // 下管 down tube（bb → 頭管下，最粗管）
+    c.strokeStyle = '#3b82f6'; c.lineWidth = 4.5;
+    c.beginPath(); c.moveTo(bb[0], bb[1]); c.lineTo(htB[0], htB[1]); c.stroke();
+    // 上管 top tube（座管頂 → 頭管上，微斜）
+    c.strokeStyle = '#60a5fa'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(stT[0], stT[1]); c.lineTo(htT[0], htT[1]); c.stroke();
+    // 頭管 head tube（短管）
+    c.strokeStyle = '#aaa'; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(htB[0], htB[1]); c.lineTo(htT[0], htT[1]); c.stroke();
+    // 前叉 fork（微弧，仿真實前叉後掃）
+    c.strokeStyle = '#999'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(htB[0], htB[1]);
+    c.bezierCurveTo(htB[0] + 5, htB[1] + 8, fAx + 3, axY - 6, fAx, axY); c.stroke();
+
+    // ── 座墊 ──
+    c.fillStyle = '#111';
+    c.beginPath(); c.ellipse(stT[0] - 2, stT[1] - 3, 11, 2.5, 0.1, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#999'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(stT[0], stT[1]); c.lineTo(stT[0] - 2, stT[1] - 4); c.stroke();
+
+    // ── 曲柄 + 大齒盤（BB 為軸心）──
+    const [bbx, bby] = bb;
+    c.strokeStyle = '#555'; c.lineWidth = 1.5;
+    c.beginPath(); c.arc(bbx, bby, 8, 0, Math.PI * 2); c.stroke();    // 大齒盤外圈
+    c.beginPath(); c.arc(bbx, bby, 5, 0, Math.PI * 2); c.stroke();    // 大齒盤內圈
+    c.strokeStyle = '#aaa'; c.lineWidth = 2.5;
+    const crankA = pedalT;
+    const p1x = bbx + Math.cos(crankA) * 13, p1y = bby + Math.sin(crankA) * 13;
+    const p2x = bbx + Math.cos(crankA + Math.PI) * 13, p2y = bby + Math.sin(crankA + Math.PI) * 13;
+    c.beginPath(); c.moveTo(bbx, bby); c.lineTo(p1x, p1y); c.stroke();  // 曲柄臂 1
+    c.beginPath(); c.moveTo(bbx, bby); c.lineTo(p2x, p2y); c.stroke();  // 曲柄臂 2
+    c.strokeStyle = '#888'; c.lineWidth = 3.5;                           // 踏板
+    c.beginPath(); c.moveTo(p1x - 5, p1y); c.lineTo(p1x + 5, p1y); c.stroke();
+    c.beginPath(); c.moveTo(p2x - 5, p2y); c.lineTo(p2x + 5, p2y); c.stroke();
+
+    // ── 騎手絕對座標（以自行車 local 座標計算，供把手對準用）──
+    // 1 local unit ≈ 1.42cm；700c 輪 R=24 local = 34cm
+    const hipX = stT[0] - 2, hipY = stT[1] - 4;  // 骨盆在座墊 ≈ (-8, -61)
+    const TILT  = 0.78;   // 身體前傾 45° from vertical（公路競技氣動姿勢）
+    const TORSO = 36;     // 軀幹長 36px ≈ 51cm real ✓
+    // 肩膀絕對座標
+    const shX = hipX + Math.sin(TILT) * TORSO;   // ≈ 17
+    const shY = hipY - Math.cos(TILT) * TORSO;   // ≈ -86
+
+    // ── 立管 + drop bar：位置對準「肩→把手」向量 ──
+    // 把手握把目標（lower drop 握把區）：讓手臂自然延伸到此
+    const gripX = 31, gripY = shY + 22;   // 手握位置：肩膀斜下 22px
+    const stnX  = htT[0] + 8, stnY = htT[1] - 4;  // 立管頂端
+    // 立管
+    c.strokeStyle = '#ccc'; c.lineWidth = 3.5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(htT[0], htT[1]); c.lineTo(stnX, stnY); c.stroke();
+    // drop bar（台座 → 彎曲段 → 握把）
+    c.strokeStyle = '#aaa'; c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(stnX, stnY);
+    c.bezierCurveTo(stnX + 2, stnY - 6, gripX + 4, gripY + 8, gripX, gripY);
+    c.stroke();
+    // 把帶紋路（橫線）
+    c.strokeStyle = '#888'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(stnX - 3, stnY + 1); c.lineTo(stnX + 4, stnY - 2); c.stroke();
+
+    // ── 腿部（從骨盆自然垂下，不跟身體一起旋轉）──
+    const leg1 = Math.sin(pedalT);
+    const leg2 = Math.sin(pedalT + Math.PI);
+    c.save();
+    c.translate(hipX, hipY);
+    c.fillStyle = '#1e3a5f';
+    this._drawRiderLeg(c, -5, 2, leg1);
+    this._drawRiderLeg(c,  4, 2, leg2);
+    c.restore();
+
+    // ── 軀幹（以骨盆為原點旋轉 TILT）──
+    c.save();
+    c.translate(hipX, hipY);
+    c.rotate(TILT);
+    c.fillStyle = '#dc2626';
+    c.beginPath(); c.roundRect(-7, -TORSO, 16, TORSO - 2, 4); c.fill();
+    c.fillStyle = '#fff';
+    c.fillRect(-7, -TORSO + 10, 16, 3);    // 白色橫紋
+    c.fillStyle = '#b91c1c';
+    c.fillRect(-7, -TORSO + 16, 16, 2.5);  // 深紅橫紋
+    c.restore();
+
+    // ── 手臂（絕對座標：肩膀 → 把手握把，直接對準）──
+    const armDx = gripX - shX, armDy = gripY - shY;
+    const armLen = Math.sqrt(armDx * armDx + armDy * armDy);
+    const armAng = Math.atan2(armDy, armDx);
+    c.save();
+    c.translate(shX, shY);
+    c.rotate(armAng);
+    c.fillStyle = '#1e3a5f';
+    c.beginPath(); c.roundRect(0, -4, armLen, 8, 3); c.fill();
+    c.restore();
+
+    // ── 頸部（沿軀幹軸線延伸）──
+    c.fillStyle = '#e8b4a0';
+    c.save();
+    c.translate(shX, shY);
+    c.rotate(TILT);
+    c.fillRect(-3, -11, 6, 11);
+    c.restore();
+
+    // ── 頭部（在頸部頂端，微微抬頭看前方）──
+    const HEAD_R = 7;
+    const headX = shX + Math.sin(TILT) * 7;
+    const headY = shY - Math.cos(TILT) * 7;
+    // 氣動頭盔（tear-drop，後延伸）
+    c.fillStyle = '#dc2626';
+    c.save();
+    c.translate(headX, headY);
+    c.rotate(TILT - 0.18);
+    c.beginPath();
+    c.moveTo(-HEAD_R, 4);
+    c.bezierCurveTo(-HEAD_R - 2, -5, -5, -17, 3, -15);
+    c.bezierCurveTo(HEAD_R + 1, -13, HEAD_R + 1, -3, HEAD_R, 4);
+    c.closePath(); c.fill();
+    c.fillStyle = '#b91c1c';
+    c.fillRect(-3, -13, 3, 2); c.fillRect(1, -12, 3, 2);  // 通風口
+    c.restore();
+    // 臉（肉色）
+    c.fillStyle = '#e8b4a0';
+    c.beginPath(); c.arc(headX, headY, HEAD_R, 0, Math.PI * 2); c.fill();
+    // 眼鏡（沿頭部旋轉方向）
+    c.strokeStyle = 'rgba(180,230,255,0.8)'; c.lineWidth = 2;
+    c.save();
+    c.translate(headX, headY);
+    c.rotate(TILT - 0.18);
+    c.beginPath(); c.arc(3, 1, 4, 0.3, 2.8); c.stroke();
+    c.restore();
+  }
+
+  _drawRiderLeg(c, offsetX, offsetY, phase) {
+    const thighLen = 24, shinLen = 21;
+    c.save();
+    c.translate(offsetX, offsetY);
+    c.rotate(phase * 0.55);
+    c.fillRect(-4, 0, 9, thighLen);          // 大腿
+    c.save();
+    c.translate(0, thighLen);
+    c.rotate(phase * 0.4 + 0.35);           // 膝關節彎曲
+    c.fillRect(-3.5, 0, 8, shinLen);        // 小腿
+    c.fillStyle = '#fff';
+    c.fillRect(-3.5, shinLen - 3, 13, 5);  // 白色卡鞋
+    c.restore();
+    c.restore();
+  }
+
+  // ── 小狗（杜賓犬）────────────────────────
+
+  _drawDog(W, H) {
+    const c        = this.ctx;
+    const gY       = this._groundY(H);
+    const scale    = 1.4;
+    const isDanger = this.distance <= this.DANGER_THRESHOLD && this.dogState === 'chasing';
+    const isRet    = this.dogState === 'returning';
+    const t        = this.elapsed;
+
+    // 危險脈衝光環
+    if (isDanger) {
+      const r     = 30 + Math.sin(this.dangerPulse) * 10;
+      const alpha = 0.2 + Math.sin(this.dangerPulse) * 0.12;
+      c.save(); c.globalAlpha = alpha; c.fillStyle = '#ef4444';
+      c.beginPath(); c.arc(this.dogScreenX, gY - 30 * scale, r, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
+
+    c.save();
+    c.translate(this.dogScreenX, gY);
+    c.scale(scale, scale);
+    const runSpeed = isRet ? t * 10 : t * 4;
+    this._drawDobermanRunning(c, runSpeed, isDanger);
+    c.restore();
+
+  }
+
+  _drawDobermanRunning(c, t, isDanger) {
+    const fl = Math.sin(t);
+    const bl = Math.sin(t + Math.PI);
+
+    // 軀幹
+    c.fillStyle = '#2a1505';
+    c.beginPath(); c.roundRect(-28,-34,52,22,6); c.fill();
+    // 頸部
+    c.beginPath(); c.roundRect(-28,-48,16,16,4); c.fill();
+    // 頭
+    c.beginPath(); c.arc(-24,-54,14,0,Math.PI*2); c.fill();
+    // 口鼻
+    c.fillStyle = '#8b5e3c';
+    c.beginPath(); c.ellipse(-30,-50,8,5,0.3,0,Math.PI*2); c.fill();
+
+    // 耳朵
+    c.fillStyle = '#1a0e05';
+    c.beginPath(); c.moveTo(-30,-62); c.lineTo(-24,-76); c.lineTo(-18,-62); c.fill();
+    c.beginPath(); c.moveTo(-18,-62); c.lineTo(-13,-74); c.lineTo(-8,-62);  c.fill();
+
+    // 眼睛
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(-20,-57,4,0,Math.PI*2); c.fill();
+    c.fillStyle = '#111'; c.beginPath(); c.arc(-19,-57,2.5,0,Math.PI*2); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(-18,-58,1,0,Math.PI*2); c.fill();
+
+    // 嘴巴
+    if (isDanger) {
+      c.fillStyle = '#8b0000';
+      c.beginPath(); c.arc(-28,-46,7,0,Math.PI); c.fill();
+      c.fillStyle = '#fff';
+      for (let i = 0; i < 4; i++) {
+        c.beginPath();
+        c.moveTo(-33+i*5,-46); c.lineTo(-31+i*5,-42); c.lineTo(-29+i*5,-46); c.fill();
+      }
+      c.fillStyle = '#e03060';
+      c.beginPath(); c.ellipse(-28,-42,5,4,0,0,Math.PI*2); c.fill();
+    } else {
+      c.strokeStyle = '#6b3a1f'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(-36,-48); c.lineTo(-22,-48); c.stroke();
+    }
+
+    // 尾巴
+    c.strokeStyle = '#2a1505'; c.lineWidth = 4; c.lineCap = 'round';
+    const tailWag = Math.sin(t * 2) * 0.25;
+    c.save(); c.translate(22,-30); c.rotate(tailWag);
+    c.beginPath(); c.moveTo(0,0); c.quadraticCurveTo(16,-12,14,4); c.stroke();
+    c.restore();
+
+    // 四條腿
+    c.fillStyle = '#2a1505';
+    this._drawDogLeg(c,-16,-12,fl,false);
+    this._drawDogLeg(c, -8,-12,bl,false);
+    this._drawDogLeg(c,  8,-12,bl,true);
+    this._drawDogLeg(c, 16,-12,fl,true);
+
+    // 腹部
+    c.fillStyle = '#6b3a1f';
+    c.beginPath(); c.ellipse(-4,-20,18,6,0,0,Math.PI*2); c.fill();
+  }
+
+  _drawDogLeg(c, x, y, angle, isHind) {
+    const dir = isHind ? -1 : 1;
+    c.fillStyle = '#2a1505';
+    c.save(); c.translate(x, y); c.rotate(angle * 0.6 * dir);
+    c.fillRect(-4, 0, 8, 16);
+    c.save(); c.translate(0, 16); c.rotate(-angle * 0.4 * dir + 0.2);
+    c.fillRect(-3, 0, 7, 14);
+    c.fillStyle = '#1a0e05';
+    c.beginPath(); c.ellipse(0, 14, 5, 3, 0, 0, Math.PI * 2); c.fill();
+    c.restore(); c.restore();
+  }
+
+  // ── HUD ──────────────────────────────────
+
+  _drawHUD(W, H, dogVisible) {
+    const c = this.ctx;
+    c.textAlign = 'left';
+
+    // 功率完成率（左上角）
+    const ratio = this.targetPower > 0
+      ? Math.round((this.currentPower / this.targetPower) * 100) : 100;
+    const ratioColor = ratio >= 100 ? '#22c55e' : ratio >= 85 ? '#eab308' : '#ef4444';
+    c.fillStyle = 'rgba(0,0,0,0.45)';
+    c.beginPath();
+    if (c.roundRect) c.roundRect(12, 10, 130, 36, 6); else c.rect(12, 10, 130, 36);
+    c.fill();
+    c.fillStyle = '#9ca3af'; c.font = '11px sans-serif'; c.textAlign = 'left';
+    c.fillText('功率完成率', 20, 24);
+    c.fillStyle = ratioColor; c.font = 'bold 16px sans-serif';
+    c.fillText(ratio + '%', 20, 42);
+  }
+
+  // ── 結束畫面 ─────────────────────────────
+
+  _drawFinished(W, H) {
+    const c = this.ctx;
+    c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(0, 0, W, H);
+    c.textAlign = 'center';
+    c.fillStyle = '#22c55e'; c.font = 'bold 32px sans-serif';
+    c.fillText('訓練完成!', W / 2, H / 2 - 12);
+    c.fillStyle = '#9ca3af'; c.font = '15px sans-serif';
+    c.fillText('小狗放棄了，你贏了', W / 2, H / 2 + 18);
+  }
+}
+
+// ─── 追逐模式實例 ───
+let chaseCanvas = null;
+
+function switchDashTab(tab) {
+  const dataPanel  = document.getElementById('data-panel');
+  const chasePanel = document.getElementById('chase-panel');
+  const tabData    = document.getElementById('tab-data');
+  const tabChase   = document.getElementById('tab-chase');
+
+  const isChase = tab === 'chase';
+  dataPanel.style.display  = isChase ? 'none' : '';
+  chasePanel.classList.toggle('active', isChase);
+  tabData.classList.toggle('active',  !isChase);
+  tabChase.classList.toggle('active',  isChase);
+
+  if (isChase) {
+    if (!chaseCanvas) {
+      chaseCanvas = new ChaseModeCanvas(document.getElementById('chase-canvas'));
+    } else {
+      chaseCanvas.resize();
+    }
+    chaseCanvas.start();
+  } else {
+    if (chaseCanvas) chaseCanvas.stop();
+  }
 }
 
 // ═══════════════════════════════════════════
